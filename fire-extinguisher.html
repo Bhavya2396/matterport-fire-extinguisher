@@ -1,0 +1,1104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Containment — Fire Response Sim</title>
+
+<!-- Signage-style display face for the HUD (industrial / emergency vibe) -->
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet" />
+
+<style>
+/* =========================================================================
+   Aesthetic: industrial fire-safety signage — charcoal base, safety-red +
+   amber accents, condensed signage type over a mono readout.
+   ========================================================================= */
+:root{
+  --bg:#0e0f12; --ink:#f4f1ea; --muted:#8b8f98;
+  --red:#ff3b2f; --amber:#ffb02e; --line:rgba(255,255,255,.12);
+  --panel:rgba(16,17,21,.72);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);
+  font-family:'JetBrains Mono',ui-monospace,monospace;cursor:default}
+#app,#app canvas{display:block;width:100vw;height:100vh}
+.hidden{display:none !important}
+
+/* boot overlay */
+.overlay{position:fixed;inset:0;z-index:30;display:grid;place-items:center;
+  background:radial-gradient(120% 80% at 50% -10%,rgba(255,59,47,.12),transparent 60%),
+    repeating-linear-gradient(45deg,#111216 0 22px,#0d0e11 22px 44px)}
+.overlay.drag{outline:3px dashed var(--amber);outline-offset:-14px}
+.overlay__card{width:min(460px,90vw);padding:40px 36px;background:var(--panel);
+  border:1px solid var(--line);border-top:4px solid var(--red);backdrop-filter:blur(8px);
+  box-shadow:0 30px 80px rgba(0,0,0,.6)}
+.overlay__tag{font-size:11px;letter-spacing:.32em;color:var(--amber);text-transform:uppercase}
+.overlay__title{font-family:'Oswald',sans-serif;font-weight:700;font-size:64px;line-height:.92;
+  margin:6px 0 14px;letter-spacing:.04em}
+.overlay__sub{color:var(--muted);font-size:13px;margin:0 0 22px;min-height:18px}
+.overlay__btn{font-family:'Oswald',sans-serif;font-weight:700;font-size:18px;letter-spacing:.18em;
+  width:100%;padding:16px;border:none;cursor:pointer;color:#1a0c0a;background:var(--red);
+  transition:transform .12s ease,background .2s ease,opacity .2s ease}
+.overlay__btn:hover:not(:disabled){background:var(--amber);transform:translateY(-2px)}
+.overlay__btn:disabled{opacity:.4;cursor:progress}
+.filepick{margin:14px 0 0;font-size:12px;color:var(--muted)}
+.filepick label{color:var(--amber);text-decoration:underline;cursor:pointer}
+.filepick input{display:none}
+.overlay__controls{list-style:none;padding:18px 0 0;margin:24px 0 0;
+  display:grid;grid-template-columns:1fr 1fr;gap:8px 18px;font-size:12px;color:var(--muted);
+  border-top:1px solid var(--line)}
+.overlay__controls b{color:var(--ink)}
+
+/* in-game HUD */
+.hud{position:fixed;inset:0;z-index:20;pointer-events:none}
+.crosshair{position:absolute;top:50%;left:50%;width:22px;height:22px;transform:translate(-50%,-50%)}
+.crosshair::before,.crosshair::after{content:'';position:absolute;background:rgba(255,255,255,.85);
+  box-shadow:0 0 4px rgba(0,0,0,.8)}
+.crosshair::before{top:50%;left:0;width:100%;height:2px;transform:translateY(-50%)}
+.crosshair::after{left:50%;top:0;height:100%;width:2px;transform:translateX(-50%)}
+.prompt{position:absolute;bottom:24%;left:50%;transform:translateX(-50%);font-family:'Oswald',sans-serif;
+  letter-spacing:.14em;font-size:16px;padding:10px 18px;background:var(--panel);border:1px solid var(--line)}
+.prompt__key{display:inline-grid;place-items:center;width:24px;height:24px;margin-right:8px;
+  background:var(--amber);color:#1a0c0a;font-weight:700;border-radius:4px;vertical-align:middle}
+.status{position:absolute;left:24px;bottom:24px;width:280px;background:var(--panel);
+  border:1px solid var(--line);border-left:3px solid var(--amber);padding:14px 16px}
+.status__row{display:flex;align-items:center;justify-content:space-between;margin:6px 0}
+.status__label{font-size:11px;letter-spacing:.16em;color:var(--muted)}
+.status__val{font-family:'Oswald',sans-serif;font-size:14px;letter-spacing:.1em}
+.status__val--off{color:var(--muted)} .status__val--on{color:var(--amber)}
+.meter{width:150px;height:10px;background:rgba(255,255,255,.08);border:1px solid var(--line)}
+.meter__fill{height:100%;width:100%;background:linear-gradient(90deg,var(--amber),var(--red));transition:width .15s linear}
+.win{position:absolute;inset:0;display:grid;place-items:center;
+  background:radial-gradient(60% 50% at 50% 50%,rgba(46,204,113,.22),rgba(14,15,18,.85))}
+.win__inner{text-align:center;animation:pop .5s cubic-bezier(.2,.9,.3,1.4)}
+.win__flash{font-size:64px;width:110px;height:110px;margin:0 auto 18px;display:grid;place-items:center;
+  color:#0e0f12;background:#2ecc71;border-radius:50%;box-shadow:0 0 60px rgba(46,204,113,.6)}
+.win h2{font-family:'Oswald',sans-serif;font-size:44px;letter-spacing:.08em;margin:0}
+.win p{font-family:'Oswald',sans-serif;font-size:22px;letter-spacing:.4em;color:var(--amber);margin:4px 0 16px}
+.win__hint{font-size:12px;color:var(--muted);letter-spacing:.12em}
+.hud.pin-focus-mode::before{content:'';position:absolute;inset:0;pointer-events:none;
+  box-shadow:inset 0 0 140px 40px rgba(0,0,0,.72);animation:pinVignette .35s ease forwards}
+.hud.pin-focus-mode .crosshair{transform:translate(-50%,-50%) scale(1.35);opacity:.95}
+@keyframes pinVignette{from{opacity:0}to{opacity:1}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<!-- ============ HUD / OVERLAY LAYER ============ -->
+<div id="overlay" class="overlay">
+  <div class="overlay__card">
+    <div class="overlay__tag">FIRE RESPONSE SIMULATION</div>
+    <h1 class="overlay__title">CONTAINMENT</h1>
+    <p class="overlay__sub" id="loading-text">Booting physics…</p>
+    <button id="start-btn" class="overlay__btn" disabled>CLICK TO ENTER</button>
+    <div class="filepick" id="filepick">
+      Couldn’t auto-load <code>environment.glb</code>.
+      <label for="glb-input">Choose a .glb file</label> or drag-and-drop it anywhere.
+      <input id="glb-input" type="file" accept=".glb,.gltf" />
+    </div>
+    <ul class="overlay__controls">
+      <li><b>WASD</b> / Arrows — move</li><li><b>Mouse</b> — look</li>
+      <li><b>Space</b> — jump</li><li><b>Shift</b> — sprint</li>
+      <li><b>E</b> — pick up extinguisher</li><li><b>Click / F</b> — pull safety pin</li>
+      <li><b>Click (hold)</b> — spray foam (after pin out)</li>
+      <li><b>Esc</b> — release mouse</li><li><b>R</b> — reset (after win)</li>
+    </ul>
+  </div>
+</div>
+
+<div id="hud" class="hud hidden">
+  <div class="crosshair"></div>
+  <div id="prompt" class="prompt hidden"><span class="prompt__key">E</span> PICK UP EXTINGUISHER</div>
+  <div id="pin-prompt" class="prompt hidden"><span class="prompt__key">F</span> OR <span class="prompt__key">CLICK</span> TO PULL THE GLOWING SAFETY PIN</div>
+  <div class="status">
+    <div class="status__row"><span class="status__label">EXTINGUISHER</span>
+      <span id="ext-state" class="status__val status__val--off">NOT HELD</span></div>
+    <div class="status__row"><span class="status__label">FIRE INTEGRITY</span>
+      <div class="meter"><div id="fire-meter" class="meter__fill"></div></div></div>
+  </div>
+  <div id="win" class="win hidden"><div class="win__inner">
+    <div class="win__flash">✓</div><h2>FIRE EXTINGUISHED</h2><p>YOU WIN</p>
+    <span class="win__hint">Press R to reset</span>
+  </div></div>
+</div>
+
+<!-- ============ DEPENDENCIES (CDN, no build step) ============ -->
+<!-- Three + addons share ONE instance via this map (official three.js pattern). -->
+<!-- Rapier "-compat" inlines its WASM, so there is no separate .wasm to host.   -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+    "@dimforge/rapier3d-compat": "https://esm.sh/@dimforge/rapier3d-compat@0.14.0"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+import RAPIER from '@dimforge/rapier3d-compat';
+
+/* =============================================================================
+   CONFIG — every tunable in one place. Tuned for a Matterport scan
+   (1 unit = 1 m). MatterPak meshes are Z-UP; glTF is Y-UP. If your .glb loads
+   "tipped on its side", set ROTATE_Z_UP_TO_Y_UP = true (the console logs the
+   bounding box so you can verify: the height axis should be the ~3-4 m one).
+   ============================================================================= */
+const CONFIG = {
+  ENV_URL: './environment.glb',     // auto-loaded if served next to this file
+  ROTATE_Z_UP_TO_Y_UP: false,       // flip to true if the model is on its side
+
+  GRAVITY: -9.81, TIMESTEP: 1/60,
+
+  PLAYER: { RADIUS:0.3, HALF_HEIGHT:0.6, EYE_OFFSET:0.6,
+            SPEED:4.5, SPRINT:7.5, JUMP:4.5, SPAWN_HEIGHT_MARGIN:0.05 },
+  CONTROLLER: { OFFSET:0.02, AUTOSTEP_HEIGHT:0.5, AUTOSTEP_MIN_WIDTH:0.2,
+                SNAP_TO_GROUND:0.5, MAX_SLOPE_DEG:50 },
+  EXTINGUISHER: {
+    PICKUP_RANGE:2.0,
+    TARGET_HEIGHT:0.42,
+    // Centered on screen when held (camera-local: x=right, y=up, z=forward/-Z)
+    HELD_OFFSET:{x:0.0, y:-0.04, z:-0.48},
+    MODEL_ROT:{x:0, y:Math.PI, z:0},
+    HOLD_ROT:{x:0.18, y:0.0, z:0.0},
+    HELD_SCALE:0.82,
+    NOZZLE_LOCAL:{x:0.06, y:0.44, z:0.10},
+    SAFETY_PIN_PART:'tripo_part_11',
+    PIN_PULL_DURATION:0.65,
+    PIN_FOCUS:{
+      ZOOM_IN:0.45,
+      ZOOM_OUT:0.48,
+      FOV:32,
+      POSITION:{x:0.0, y:0.08, z:-0.30},
+      ROTATION:{x:0.06, y:0.0, z:-0.12},
+      SCALE:1.02,
+    },
+  },
+  FIRE: { BASE_RADIUS:1.0, HEALTH:100, DRAIN_PER_SECOND:45, SCALE:2.2, PLANE_W:2.4, PLANE_H:3.6 },
+  SPRAY:{
+    RANGE:6.5, CONE_RADIUS:1.2,
+    SEGMENTS:7,           // clouds spaced along jet
+    SPREAD:2.4,           // lateral spread multiplier per segment
+    PLANE_W:1.4, PLANE_H:2.2,
+  },
+  ASSETS:{
+    FIRE_VIDEO: './fire.mp4',
+    SMOKE_VIDEO: './smoke.mp4',
+    EXT_MODEL: './fire_extinguisher_parts.glb',
+  },
+};
+
+/* =============================================================================
+   UI — thin wrapper over the DOM overlay.
+   ============================================================================= */
+const UI = {
+  overlay:document.getElementById('overlay'),
+  loadingText:document.getElementById('loading-text'),
+  startBtn:document.getElementById('start-btn'),
+  filepick:document.getElementById('filepick'),
+  hud:document.getElementById('hud'),
+  prompt:document.getElementById('prompt'),
+  pinPrompt:document.getElementById('pin-prompt'),
+  extState:document.getElementById('ext-state'),
+  fireMeter:document.getElementById('fire-meter'),
+  win:document.getElementById('win'),
+  setLoading(m){this.loadingText.textContent=m;},
+  showFilePicker(){this.filepick.style.display='block';},
+  hideFilePicker(){this.filepick.style.display='none';},
+  ready(onStart){this.loadingText.textContent='Environment ready. Mouse locks on entry.';
+    this.startBtn.disabled=false;this.startBtn.textContent='CLICK TO ENTER';
+    this.startBtn.onclick=onStart;this.hideFilePicker();},
+  enterGame(){this.overlay.classList.add('hidden');this.hud.classList.remove('hidden');},
+  showOverlay(m='PAUSED'){this.overlay.classList.remove('hidden');
+    this.startBtn.textContent=m==='PAUSED'?'CLICK TO RESUME':'CLICK TO ENTER';
+    this.loadingText.textContent=m==='PAUSED'?'Mouse released.':m;},
+  hideOverlay(){this.overlay.classList.add('hidden');},
+  setPrompt(v){this.prompt.classList.toggle('hidden',!v);},
+  setPinPrompt(v){this.pinPrompt.classList.toggle('hidden',!v);},
+  setExtinguisherHeld(h, state){
+    if(!h){ this.extState.textContent='NOT HELD'; this.extState.className='status__val status__val--off'; return; }
+    if(state==='pull_pin'){ this.extState.textContent='PULL SAFETY PIN'; this.extState.className='status__val status__val--on'; return; }
+    if(state==='removing'){ this.extState.textContent='REMOVING PIN…'; this.extState.className='status__val status__val--on'; return; }
+    this.extState.textContent='READY'; this.extState.className='status__val status__val--on';
+  },
+  setFireHealth(p){this.fireMeter.style.width=Math.max(0,p)+'%';},
+  showWin(){this.win.classList.remove('hidden');},
+  hideWin(){this.win.classList.add('hidden');},
+  setPinFocusMode(on){this.hud.classList.toggle('pin-focus-mode', on);},
+};
+UI.hideFilePicker();
+
+/* =============================================================================
+   PHYSICS — owns the Rapier world and the bridge to Three.js geometry.
+
+   HOW RAPIER CONNECTS TO THREE:
+     Three.js only DRAWS triangles; it has no notion of solidity. Rapier is a
+     separate simulation that knows nothing about rendering. We join them:
+       (1) ONCE at load: copy the scan's triangles into Rapier as a static
+           "trimesh" collider — a solid copy of the world to collide against.
+       (2) EVERY FRAME: step the Rapier world, then read body positions back
+           out and write them onto the Three.js camera/objects.
+     Rapier is the source of truth for WHERE things are; Three just visualises.
+   ============================================================================= */
+class Physics {
+  static async create(){
+    await RAPIER.init();                        // compat build: WASM is inlined
+    const p = new Physics();
+    p.world = new RAPIER.World({x:0,y:CONFIG.GRAVITY,z:0});
+    return p;
+  }
+  // Build one static body + a trimesh collider per mesh, baking world transforms
+  // so the physics copy lines up exactly with what is drawn.
+  buildEnvironmentColliders(scene){
+    scene.updateMatrixWorld(true);
+    const fixed = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+    const meshes=[]; let tris=0; const v=new THREE.Vector3();
+    scene.traverse(o=>{
+      if(!o.isMesh||!o.geometry?.attributes?.position) return;
+      const pos=o.geometry.attributes.position;
+      const verts=new Float32Array(pos.count*3);
+      for(let i=0;i<pos.count;i++){
+        v.fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld); // → world space
+        verts[i*3]=v.x; verts[i*3+1]=v.y; verts[i*3+2]=v.z;
+      }
+      let idx;
+      if(o.geometry.index) idx=new Uint32Array(o.geometry.index.array);
+      else { idx=new Uint32Array(pos.count); for(let i=0;i<pos.count;i++) idx[i]=i; }
+      this.world.createCollider(RAPIER.ColliderDesc.trimesh(verts,idx),fixed);
+      tris+=idx.length/3; meshes.push(o);
+    });
+    console.log(`[physics] trimesh collider: ${tris.toLocaleString()} triangles, ${meshes.length} mesh(es).`);
+    return meshes;
+  }
+  // Player: kinematic capsule + KinematicCharacterController. The controller's
+  // autostep + snap-to-ground + slope limit are exactly what stop the player
+  // snagging on the uneven seams of a scanned floor.
+  createPlayer(spawn){
+    const {RADIUS,HALF_HEIGHT}=CONFIG.PLAYER, c=CONFIG.CONTROLLER;
+    const body=this.world.createRigidBody(
+      RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(spawn.x,spawn.y,spawn.z));
+    const collider=this.world.createCollider(RAPIER.ColliderDesc.capsule(HALF_HEIGHT,RADIUS),body);
+    const controller=this.world.createCharacterController(c.OFFSET);
+    controller.enableAutostep(c.AUTOSTEP_HEIGHT,c.AUTOSTEP_MIN_WIDTH,true);
+    controller.enableSnapToGround(c.SNAP_TO_GROUND);
+    controller.setMaxSlopeClimbAngle(c.MAX_SLOPE_DEG*Math.PI/180);
+    controller.setApplyImpulsesToDynamicBodies(true);
+    return {body,collider,controller};
+  }
+  step(){ this.world.step(); }
+}
+
+/* =============================================================================
+   PLAYER — PointerLockControls handles mouse-look; this class drives movement
+   through the Rapier character controller, then welds the camera to the capsule.
+   ============================================================================= */
+class Player {
+  constructor(camera,dom,physics,spawn){
+    this.camera=camera; this.physics=physics;
+    this.controls=new PointerLockControls(camera,dom);
+    const {body,collider,controller}=physics.createPlayer(spawn);
+    this.body=body; this.collider=collider; this.controller=controller;
+    this.vy=0; this.keys=Object.create(null);
+    this._fwd=new THREE.Vector3(); this._right=new THREE.Vector3(); this._move=new THREE.Vector3();
+    addEventListener('keydown',e=>this.keys[e.code]=true);
+    addEventListener('keyup',e=>this.keys[e.code]=false);
+    this.syncCamera();
+  }
+  lock(){this.controls.lock();}
+  get isLocked(){return this.controls.isLocked;}
+  _basis(){ this.camera.getWorldDirection(this._fwd); this._fwd.y=0; this._fwd.normalize();
+    this._right.crossVectors(this._fwd,this.camera.up).normalize(); }
+  update(dt){
+    this._basis();
+    const speed=(this.keys.ShiftLeft||this.keys.ShiftRight)?CONFIG.PLAYER.SPRINT:CONFIG.PLAYER.SPEED;
+    this._move.set(0,0,0);
+    if(this.keys.KeyW||this.keys.ArrowUp)    this._move.add(this._fwd);
+    if(this.keys.KeyS||this.keys.ArrowDown)  this._move.sub(this._fwd);
+    if(this.keys.KeyD||this.keys.ArrowRight) this._move.add(this._right);
+    if(this.keys.KeyA||this.keys.ArrowLeft)  this._move.sub(this._right);
+    if(this._move.lengthSq()>0) this._move.normalize().multiplyScalar(speed*dt);
+    this.vy+=CONFIG.GRAVITY*dt;
+    if(this.keys.Space && this.controller.computedGrounded()) this.vy=CONFIG.PLAYER.JUMP;
+    // let Rapier resolve the desired movement (slides on walls, steps over bumps)
+    this.controller.computeColliderMovement(this.collider,{x:this._move.x,y:this.vy*dt,z:this._move.z});
+    const m=this.controller.computedMovement();
+    if(this.controller.computedGrounded() && this.vy<0) this.vy=0;
+    const t=this.body.translation();
+    this.body.setNextKinematicTranslation({x:t.x+m.x,y:t.y+m.y,z:t.z+m.z});
+  }
+  syncCamera(){ const t=this.body.translation();
+    this.camera.position.set(t.x,t.y+CONFIG.PLAYER.EYE_OFFSET,t.z); }
+  get position(){ const t=this.body.translation(); return new THREE.Vector3(t.x,t.y,t.z); }
+}
+
+/* =============================================================================
+   EXTINGUISHER — primitive model, proximity pickup, camera-parented viewmodel.
+   ============================================================================= */
+
+/* =============================================================================
+   HELPER: create a looping muted <video> + THREE.VideoTexture from a URL.
+   ============================================================================= */
+function makeVideoTex(src){
+  const v=document.createElement('video');
+  v.src=src; v.loop=true; v.muted=true; v.playsInline=true; v.crossOrigin='anonymous';
+  v.preload='auto'; v.load();
+  v.addEventListener('canplay', ()=> v.play().catch(()=>{}), { once:true });
+  const t=new THREE.VideoTexture(v);
+  t.minFilter=THREE.LinearFilter; t.magFilter=THREE.LinearFilter;
+  t.colorSpace=THREE.SRGBColorSpace;
+  return {video:v, tex:t};
+}
+
+/* =============================================================================
+   EXTINGUISHER — loads the real GLB model; falls back to a red cylinder.
+   ============================================================================= */
+class Extinguisher {
+  constructor(scene,camera,position,model){
+    this.scene=scene; this.camera=camera;
+    this.held=false; this.pinRemoved=false; this.awaitingPinPull=false;
+    this.pinAnimating=false; this.pinAnimT=0;
+    this.pinMesh=null; this._pinOrigPos=null; this._pinOrigRot=null;
+    this._pinMats=[]; this.nozzle=new THREE.Object3D();
+
+    if(model){
+      const root=model.clone(true);
+      const bbox=new THREE.Box3().setFromObject(root);
+      const size=bbox.getSize(new THREE.Vector3());
+      const center=bbox.getCenter(new THREE.Vector3());
+      root.position.sub(center);
+      const scale=CONFIG.EXTINGUISHER.TARGET_HEIGHT / Math.max(size.y, 0.001);
+      root.scale.setScalar(scale);
+
+      const mr=CONFIG.EXTINGUISHER.MODEL_ROT;
+      root.rotation.set(mr.x, mr.y, mr.z);
+      this.modelRoot=root;
+
+      root.traverse(child=>{
+        if(!child.isMesh) return;
+        if(child.name===CONFIG.EXTINGUISHER.SAFETY_PIN_PART){
+          this.pinMesh=child;
+          child.userData.isSafetyPin=true;
+          this._pinRestPos=child.position.clone();
+          this._pinRestRot=child.rotation.clone();
+          const pinBox=new THREE.Box3().setFromObject(child);
+          const pinSize=pinBox.getSize(new THREE.Vector3());
+          const glowR=Math.max(pinSize.x, pinSize.y, pinSize.z) * 0.85;
+          this._pinGlow=new THREE.Mesh(
+            new THREE.SphereGeometry(glowR, 10, 10),
+            new THREE.MeshBasicMaterial({ color:0xffcc00, transparent:true, opacity:0.5, depthTest:false }),
+          );
+          this._pinGlow.renderOrder=999;
+          child.add(this._pinGlow);
+          this._pinGlow.visible=false;
+          const mats=Array.isArray(child.material)?child.material:[child.material];
+          mats.forEach(m=>{
+            if(!m) return;
+            if(m.isMeshStandardMaterial || m.isMeshPhysicalMaterial){
+              if(!m.emissive) m.emissive=new THREE.Color(0);
+              this._pinMats.push({ mat:m });
+            }
+          });
+        }
+      });
+
+      const nb=new THREE.Box3().setFromObject(root);
+      const n=CONFIG.EXTINGUISHER.NOZZLE_LOCAL;
+      this.nozzle.position.set(n.x, nb.max.y * 0.92, n.z);
+      root.add(this.nozzle);
+
+      const wrapper=new THREE.Group();
+      wrapper.add(root);
+      this.group=wrapper;
+      console.log('[ext] safety pin found:', !!this.pinMesh);
+    } else {
+      this.modelRoot=null;
+      this.group=this._buildFallback();
+    }
+    this.group.position.copy(position);
+    scene.add(this.group);
+  }
+
+  _buildFallback(){
+    const g=new THREE.Group();
+    const r=new THREE.MeshStandardMaterial({color:0xd11f1f,metalness:.3,roughness:.5});
+    g.add(new THREE.Mesh(new THREE.CylinderGeometry(.11,.11,.42,20),r));
+    const d=new THREE.Mesh(new THREE.SphereGeometry(.11,20,12,0,Math.PI*2,0,Math.PI/2),r);
+    d.position.y=.21; g.add(d);
+    this.nozzle.position.set(0, 0.38, 0.15);
+    g.add(this.nozzle);
+    this.pinRemoved=true;
+    return g;
+  }
+
+  isNear(p){ return !this.held && this.group.position.distanceTo(p)<=CONFIG.EXTINGUISHER.PICKUP_RANGE; }
+
+  pickUp(){
+    if(this.held) return;
+    this.held=true;
+    this.scene.remove(this.group);
+    this.camera.add(this.group);
+    const o=CONFIG.EXTINGUISHER.HELD_OFFSET;
+    const r=CONFIG.EXTINGUISHER.HOLD_ROT;
+    this.group.position.set(o.x, o.y, o.z);
+    this.group.rotation.set(r.x, r.y, r.z);
+    this.group.scale.setScalar(CONFIG.EXTINGUISHER.HELD_SCALE);
+    this.awaitingPinPull=!!this.pinMesh && !this.pinRemoved;
+    if(this.awaitingPinPull) this._setPinHighlight(true);
+  }
+
+  canSpray(){ return this.held && !this.awaitingPinPull && !this.pinAnimating && (this.pinRemoved || !this.pinMesh); }
+
+  /** Pull pin — extinguisher is centered so no cursor/aim needed (pointer-lock safe). */
+  pullSafetyPin(){
+    if(!this.awaitingPinPull || this.pinAnimating || !this.pinMesh) return false;
+    this._startPinPull();
+    return true;
+  }
+
+  /** Fallback: crosshair (screen center) raycast for pin hit. */
+  tryClickPin(raycaster){
+    if(!this.awaitingPinPull || this.pinAnimating || !this.pinMesh) return false;
+    const hits=raycaster.intersectObject(this.group, true);
+    for(const h of hits){
+      if(h.object===this.pinMesh || h.object.userData.isSafetyPin || h.object===this._pinGlow){
+        this._startPinPull();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  _setPinHighlight(on){
+    if(this._pinGlow) this._pinGlow.visible=on;
+    for(const {mat} of this._pinMats){
+      if(on){
+        mat.emissive.set(0xffaa00);
+        mat.emissiveIntensity=1.2;
+      } else {
+        mat.emissive.set(0x000000);
+        mat.emissiveIntensity=0;
+      }
+      mat.needsUpdate=true;
+    }
+  }
+
+  _startPinPull(){
+    this.awaitingPinPull=false;
+    this.pinAnimating=true;
+    this.pinAnimT=0;
+    this._pinAnimStartPos=this.pinMesh.position.clone();
+    this._pinAnimStartRot=this.pinMesh.rotation.clone();
+    this._setPinHighlight(false);
+  }
+
+  updatePin(dt, t){
+    if(this.awaitingPinPull) this._pulsePinHighlight(t);
+    if(!this.pinAnimating || !this.pinMesh) return;
+    this.pinAnimT+=dt;
+    const dur=CONFIG.EXTINGUISHER.PIN_PULL_DURATION;
+    const u=Math.min(1, this.pinAnimT / dur);
+    const ease=1 - Math.pow(1 - u, 3);
+    // Pull key outward and twist free, then drop away
+    const pullOut=0.08 * ease;
+    const drop=0.18 * Math.max(0, u - 0.5) / 0.5;
+    this.pinMesh.position.set(
+      this._pinAnimStartPos.x + 0.09 * ease + pullOut,
+      this._pinAnimStartPos.y + 0.06 * ease - drop,
+      this._pinAnimStartPos.z + 0.20 * ease,
+    );
+    this.pinMesh.rotation.set(
+      this._pinAnimStartRot.x + ease * 0.55,
+      this._pinAnimStartRot.y + ease * 2.1,
+      this._pinAnimStartRot.z + ease * 2.8,
+    );
+    if(u>=1){
+      this.pinAnimating=false;
+      this.pinRemoved=true;
+      this.pinMesh.visible=false;
+    }
+  }
+
+  _pulsePinHighlight(t){
+    const pulse=0.55 + 0.45 * Math.sin(t * 9);
+    if(this._pinGlow){
+      this._pinGlow.material.opacity=0.35 + pulse * 0.45;
+      this._pinGlow.scale.setScalar(0.9 + pulse * 0.2);
+    }
+    for(const {mat} of this._pinMats){
+      mat.emissive.setRGB(1.0, 0.55 + 0.25 * pulse, 0.0);
+      mat.emissiveIntensity=0.8 + pulse * 0.9;
+    }
+  }
+
+  reset(){
+    this.held=false;
+    this.pinRemoved=false;
+    this.awaitingPinPull=false;
+    this.pinAnimating=false;
+    this.pinAnimT=0;
+    if(this.pinMesh){
+      this.pinMesh.visible=true;
+      if(this._pinRestPos) this.pinMesh.position.copy(this._pinRestPos);
+      if(this._pinRestRot) this.pinMesh.rotation.copy(this._pinRestRot);
+      if(this._pinGlow){ this._pinGlow.visible=false; this._pinGlow.scale.setScalar(1); }
+      this._setPinHighlight(false);
+    }
+    if(this.group.parent===this.camera) this.camera.remove(this.group);
+    this.group.scale.setScalar(1);
+  }
+
+  getNozzleWorld(out=new THREE.Vector3()){ return this.nozzle.getWorldPosition(out); }
+
+  animateRecoil(spraying,t){
+    if(!this.held || pinFocus?.active || this.pinAnimating) return;
+    const o=CONFIG.EXTINGUISHER.HELD_OFFSET;
+    const r=CONFIG.EXTINGUISHER.HOLD_ROT;
+    this.group.position.set(
+      o.x + (spraying?Math.sin(t*40)*0.008:0),
+      o.y + (spraying?Math.sin(t*40)*0.012:Math.sin(t*2)*0.003),
+      o.z,
+    );
+    this.group.rotation.set(
+      r.x + (spraying?Math.sin(t*50)*0.018:0),
+      r.y,
+      r.z + (spraying?Math.sin(t*45)*0.012:0),
+    );
+  }
+}
+
+/* =============================================================================
+   PIN FOCUS CINEMATIC — zooms camera/extinguisher onto the safety pin,
+   holds during pull animation, then eases back to normal FPS hold pose.
+   ============================================================================= */
+class PinFocusCinematic {
+  constructor(camera, extinguisher){
+    this.camera=camera;
+    this.ext=extinguisher;
+    this.active=false;
+    this.t=0;
+    this.onComplete=null;
+    this.baseFov=camera.fov;
+    this.holdPos=new THREE.Vector3();
+    this.holdRot=new THREE.Euler();
+    this.holdScale=1;
+    const fc=CONFIG.EXTINGUISHER.PIN_FOCUS;
+    this.focusPos=new THREE.Vector3(fc.POSITION.x, fc.POSITION.y, fc.POSITION.z);
+    this.focusRot=new THREE.Euler(fc.ROTATION.x, fc.ROTATION.y, fc.ROTATION.z);
+    this.focusScale=fc.SCALE;
+    this.focusFov=fc.FOV;
+  }
+
+  start(onComplete){
+    if(this.active) return;
+    this.active=true;
+    this.t=0;
+    this.onComplete=onComplete;
+    this.baseFov=this.camera.fov;
+    const o=CONFIG.EXTINGUISHER.HELD_OFFSET;
+    const r=CONFIG.EXTINGUISHER.HOLD_ROT;
+    this.holdPos.set(o.x, o.y, o.z);
+    this.holdRot.set(r.x, r.y, r.z);
+    this.holdScale=CONFIG.EXTINGUISHER.HELD_SCALE;
+    this._computePinFocusPose();
+    UI.setPinPrompt(false);
+    UI.setPinFocusMode(true);
+    UI.setExtinguisherHeld(true, 'removing');
+  }
+
+  /** Place extinguisher so the safety pin sits near screen center during the close-up. */
+  _computePinFocusPose(){
+    const fc=CONFIG.EXTINGUISHER.PIN_FOCUS;
+    this.focusPos.set(fc.POSITION.x, fc.POSITION.y, fc.POSITION.z);
+    this.focusRot.set(fc.ROTATION.x, fc.ROTATION.y, fc.ROTATION.z);
+    this.focusScale=fc.SCALE;
+    this.focusFov=fc.FOV;
+
+    const pin=this.ext.pinMesh;
+    if(!pin) return;
+
+    const pinCam=new THREE.Vector3();
+    pin.getWorldPosition(pinCam);
+    this.camera.worldToLocal(pinCam);
+
+    const delta=new THREE.Vector3(0, 0.03, -0.34).sub(pinCam);
+    this.focusPos.copy(this.holdPos).add(delta);
+    this.focusPos.z=Math.min(this.focusPos.z, -0.26);
+
+    this.focusRot.x=this.holdRot.x + 0.04;
+    this.focusRot.z=this.holdRot.z - 0.08;
+  }
+
+  _ease(u){ return 1 - Math.pow(1 - u, 3); }
+
+  update(dt){
+    if(!this.active) return false;
+    this.t+=dt;
+    const fc=CONFIG.EXTINGUISHER.PIN_FOCUS;
+    const pullDur=CONFIG.EXTINGUISHER.PIN_PULL_DURATION;
+    const zoomInEnd=fc.ZOOM_IN;
+    const pullEnd=zoomInEnd + pullDur;
+    const totalEnd=pullEnd + fc.ZOOM_OUT;
+    const g=this.ext.group;
+
+    if(this.t < zoomInEnd){
+      const u=this._ease(this.t / zoomInEnd);
+      g.position.lerpVectors(this.holdPos, this.focusPos, u);
+      g.rotation.x=THREE.MathUtils.lerp(this.holdRot.x, this.focusRot.x, u);
+      g.rotation.y=THREE.MathUtils.lerp(this.holdRot.y, this.focusRot.y, u);
+      g.rotation.z=THREE.MathUtils.lerp(this.holdRot.z, this.focusRot.z, u);
+      g.scale.setScalar(THREE.MathUtils.lerp(this.holdScale, this.focusScale, u));
+      this.camera.fov=THREE.MathUtils.lerp(this.baseFov, this.focusFov, u);
+    } else if(this.t < pullEnd){
+      const pullU=(this.t - zoomInEnd) / pullDur;
+      const shake=Math.sin(pullU * Math.PI * 6) * 0.004 * (1 - pullU);
+      g.position.set(this.focusPos.x + shake, this.focusPos.y - shake * 0.5, this.focusPos.z);
+      g.rotation.copy(this.focusRot);
+      g.scale.setScalar(this.focusScale);
+      this.camera.fov=this.focusFov;
+    } else if(this.t < totalEnd){
+      const u=this._ease((this.t - pullEnd) / fc.ZOOM_OUT);
+      g.position.lerpVectors(this.focusPos, this.holdPos, u);
+      g.rotation.x=THREE.MathUtils.lerp(this.focusRot.x, this.holdRot.x, u);
+      g.rotation.y=THREE.MathUtils.lerp(this.focusRot.y, this.holdRot.y, u);
+      g.rotation.z=THREE.MathUtils.lerp(this.focusRot.z, this.holdRot.z, u);
+      g.scale.setScalar(THREE.MathUtils.lerp(this.focusScale, this.holdScale, u));
+      this.camera.fov=THREE.MathUtils.lerp(this.focusFov, this.baseFov, u);
+    } else {
+      this._finish();
+      return true;
+    }
+    this.camera.updateProjectionMatrix();
+    return false;
+  }
+
+  _finish(){
+    this.active=false;
+    const o=CONFIG.EXTINGUISHER.HELD_OFFSET;
+    const r=CONFIG.EXTINGUISHER.HOLD_ROT;
+    this.ext.group.position.set(o.x, o.y, o.z);
+    this.ext.group.rotation.set(r.x, r.y, r.z);
+    this.ext.group.scale.setScalar(CONFIG.EXTINGUISHER.HELD_SCALE);
+    this.camera.fov=this.baseFov;
+    this.camera.updateProjectionMatrix();
+    UI.setPinFocusMode(false);
+    const cb=this.onComplete;
+    this.onComplete=null;
+    if(cb) cb();
+  }
+
+  reset(){
+    if(!this.active) return;
+    this._finish();
+  }
+}
+
+/* =============================================================================
+   FIRE — 4 crossed vertical planes playing fire.mp4 with GLSL luma-keying.
+   Black background is removed via luminance threshold; warm colour boost;
+   top/bottom fade; AdditiveBlending so overlapping flames glow and stack.
+   ============================================================================= */
+const FIRE_VERT=`varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`;
+const FIRE_FRAG=`
+  uniform sampler2D uTex;
+  uniform float uHealth;
+  varying vec2 vUv;
+  void main(){
+    vec4 c=texture2D(uTex, vUv);
+    float luma=dot(c.rgb, vec3(0.299,0.587,0.114));
+    float alpha=smoothstep(0.06, 0.28, luma);        // luma-key: kill black bg
+    c.r*=1.35; c.g*=0.92;                            // warm boost
+    float fade=smoothstep(0.,0.12,vUv.y)*smoothstep(1.,0.6,vUv.y); // top/bottom soft edge
+    alpha*=fade*uHealth;
+    gl_FragColor=vec4(c.rgb, alpha);
+  }`;
+
+class Fire {
+  constructor(scene,position){
+    this.scene=scene; this.position=position.clone();
+    this.health=CONFIG.FIRE.HEALTH; this.extinguished=false;
+    const {video,tex}=makeVideoTex(CONFIG.ASSETS.FIRE_VIDEO);
+    this.video=video; this.tex=tex;
+    this.group=new THREE.Group(); this.group.position.copy(position);
+    const pw=CONFIG.FIRE.PLANE_W, ph=CONFIG.FIRE.PLANE_H;
+    const geo=new THREE.PlaneGeometry(pw, ph);
+    this.mats=[];
+    for(let i=0;i<4;i++){
+      const mat=new THREE.ShaderMaterial({
+        uniforms:{ uTex:{value:tex}, uHealth:{value:1} },
+        vertexShader:FIRE_VERT, fragmentShader:FIRE_FRAG,
+        transparent:true, blending:THREE.AdditiveBlending,
+        depthWrite:false, side:THREE.DoubleSide,
+      });
+      this.mats.push(mat);
+      const m=new THREE.Mesh(geo,mat);
+      m.rotation.y=(i*Math.PI)/4; m.position.y=ph*0.5;
+      this.group.add(m);
+    }
+    this.baseScale=CONFIG.FIRE.SCALE;
+    this.group.scale.setScalar(this.baseScale);
+    this.light=new THREE.PointLight(0xff6622,18,16,1.8);
+    this.light.position.copy(position).add(new THREE.Vector3(0,ph*0.35*this.baseScale,0));
+    scene.add(this.group); scene.add(this.light);
+  }
+  start(){ this.video.play().catch(()=>{}); }
+  get hitRadius(){ return CONFIG.FIRE.BASE_RADIUS*(.5+.5*(this.health/CONFIG.FIRE.HEALTH)); }
+  update(dt,t){
+    if(this.extinguished) return;
+    const hf=this.health/CONFIG.FIRE.HEALTH;
+    this.mats.forEach(m=> m.uniforms.uHealth.value=hf );
+    this.group.scale.setScalar(this.baseScale*(0.45+0.55*hf));
+    const fl=0.85+Math.sin(t*18)*0.1+Math.random()*0.05;
+    this.light.intensity=18*hf*fl;
+  }
+  drain(a){ if(this.extinguished) return false;
+    this.health=Math.max(0,this.health-a);
+    if(this.health===0){ this.extinguished=true;
+      this.video.pause(); this.scene.remove(this.group); this.scene.remove(this.light); return true; }
+    return false;
+  }
+  dispose(){ this.video.pause(); this.scene.remove(this.group); this.scene.remove(this.light); }
+}
+
+/* =============================================================================
+   SPRAY — 4 crossed smoke planes (smoke.mp4) in WORLD space. Positioned along
+   the camera's forward direction each frame while active. Same luma-key shader
+   stack as the fire, but with a white/blue CO2-foam tint.
+   ============================================================================= */
+const SPRAY_FRAG=`
+  uniform sampler2D uTex;
+  uniform float uFade;
+  varying vec2 vUv;
+  void main(){
+    vec4 c=texture2D(uTex, vUv);
+    float luma=dot(c.rgb, vec3(0.3,0.59,0.11));
+    float alpha=smoothstep(0.03, 0.18, luma);
+    c.rgb=mix(c.rgb, vec3(0.95,0.98,1.0), 0.55);
+    float fx=smoothstep(0.,0.08,vUv.x)*smoothstep(1.,0.92,vUv.x);
+    float fy=smoothstep(0.,0.06,vUv.y)*smoothstep(1.,0.45,vUv.y);
+    alpha*=fx*fy*uFade*0.95;
+    gl_FragColor=vec4(c.rgb, alpha);
+  }`;
+
+class Spray {
+  constructor(scene,camera){
+    this.scene=scene; this.camera=camera; this.active=false;
+    const {video,tex}=makeVideoTex(CONFIG.ASSETS.SMOKE_VIDEO);
+    this.video=video; this.tex=tex;
+    this.segments=[];
+    const pw=CONFIG.SPRAY.PLANE_W, ph=CONFIG.SPRAY.PLANE_H;
+    const geo=new THREE.PlaneGeometry(pw, ph);
+    for(let s=0;s<CONFIG.SPRAY.SEGMENTS;s++){
+      const cluster=new THREE.Group();
+      cluster.visible=false;
+      for(let i=0;i<4;i++){
+        const mat=new THREE.ShaderMaterial({
+          uniforms:{ uTex:{value:tex}, uFade:{value:1} },
+          vertexShader:FIRE_VERT, fragmentShader:SPRAY_FRAG,
+          transparent:true, depthWrite:false,
+          blending:THREE.AdditiveBlending,
+          side:THREE.DoubleSide,
+        });
+        const m=new THREE.Mesh(geo,mat);
+        m.rotation.y=(i*Math.PI)/4;
+        cluster.add(m);
+      }
+      scene.add(cluster);
+      this.segments.push({ group:cluster, dist:0, spread:0, mats:cluster.children.map(c=>c.material) });
+    }
+    this._right=new THREE.Vector3();
+    this._up=new THREE.Vector3();
+  }
+  start(){
+    this.active=true;
+    this.video.play().catch(()=>{});
+    this.segments.forEach(s=>{ s.group.visible=true; });
+  }
+  stop(){
+    this.active=false;
+    this.video.pause();
+    this.segments.forEach(s=>{ s.group.visible=false; });
+  }
+  update(dt, nozzlePos, camDir, camQuat){
+    if(!this.active) return;
+    // Build spray basis: forward = camDir, right/up for lateral spread
+    this._right.set(1,0,0).applyQuaternion(camQuat);
+    this._up.set(0,1,0).applyQuaternion(camQuat);
+    const spreadBase=CONFIG.SPRAY.SPREAD;
+
+    this.segments.forEach((seg, idx)=>{
+      const t=(idx+1)/CONFIG.SPRAY.SEGMENTS;
+      const dist=0.35 + t * CONFIG.SPRAY.RANGE;
+      const spread=spreadBase * t * t;
+      // Slight wobble so the jet feels alive
+      const wob=Math.sin(performance.now()*0.008 + idx*1.7)*spread*0.15;
+      const lateral=this._right.clone().multiplyScalar(wob);
+      const vertical=this._up.clone().multiplyScalar(Math.cos(performance.now()*0.006+idx)*spread*0.08);
+
+      seg.group.position.copy(nozzlePos)
+        .addScaledVector(camDir, dist)
+        .add(lateral).add(vertical);
+
+      // Face the camera so smoke is always visible (not edge-on)
+      seg.group.quaternion.copy(camQuat);
+
+      const scale=0.65 + t * 1.35;
+      seg.group.scale.setScalar(scale);
+      const fade=1.0 - t*0.35;
+      seg.mats.forEach(m=>{ m.uniforms.uFade.value=fade; });
+    });
+  }
+}
+
+// cheap ray-vs-sphere: is the camera aiming foam INTO the fire right now?
+const _v=new THREE.Vector3();
+function sprayHitsFire(camera,fire){
+  if(!fire||fire.extinguished) return false;
+  const o=camera.getWorldPosition(new THREE.Vector3()), d=camera.getWorldDirection(new THREE.Vector3());
+  const center=_v.copy(fire.position).add(new THREE.Vector3(0,.5,0));
+  const along=center.clone().sub(o).dot(d);
+  if(along<0||along>CONFIG.SPRAY.RANGE) return false;
+  const closest=o.clone().add(d.clone().multiplyScalar(along));
+  return closest.distanceTo(center)<=fire.hitRadius+CONFIG.SPRAY.CONE_RADIUS;
+}
+
+/* =============================================================================
+   APP — boot, load, spawn, and the fixed-step game loop.
+   FRAME ORDER: (1) input + fixed physics step → (2) weld camera → (3) gameplay
+   cosmetics → (4) render.
+   ============================================================================= */
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight); renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+document.getElementById('app').appendChild(renderer.domElement);
+
+const scene=new THREE.Scene();
+// Warm grey background + fog hides the black voids left by scanner blind spots.
+// Matches the scan's general wall/ceiling tone so gaps blend instead of gaping black.
+scene.background=new THREE.Color(0xc8c4be);
+scene.fog=new THREE.Fog(0xc8c4be, 20, 55);
+const camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.05,200); scene.add(camera);
+scene.add(new THREE.HemisphereLight(0xffffff,0x606060,2.4));
+const sun=new THREE.DirectionalLight(0xffffff,1.2); sun.position.set(5,10,7); scene.add(sun);
+scene.add(new THREE.AmbientLight(0xffffff,0.5));
+addEventListener('resize',()=>{ camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight); });
+
+const raycaster=new THREE.Raycaster(); const DOWN=new THREE.Vector3(0,-1,0);
+function findFloorY(x,z,meshes,fromY){
+  // Cast from INSIDE the room downward. Previous version cast from above the
+  // bounding box, which hit the ceiling first and spawned everything on the roof.
+  raycaster.set(new THREE.Vector3(x,fromY,z),DOWN); raycaster.far=200;
+  const hits=raycaster.intersectObjects(meshes,false); return hits.length?hits[0].point.y:null;
+}
+
+let physics,player,extinguisher,fire,spray,pinFocus,meshes,bbox,insideY,extModel;
+let started=false,spraying=false,won=false;
+const clock=new THREE.Clock(); let accumulator=0;
+const clickRay=new THREE.Raycaster();
+
+async function boot(){
+  physics=await Physics.create();
+  UI.setLoading('Loading assets…');
+  const loader=new GLTFLoader();
+  // Preload extinguisher GLB (small, fast)
+  try{ const eg=await new Promise((r,j)=>loader.load(CONFIG.ASSETS.EXT_MODEL,r,null,j));
+    extModel=eg.scene; console.log('[ext] model loaded');
+  }catch(e){ console.warn('[ext] model not found, using fallback'); }
+
+  // 1) try to auto-load a .glb served next to this file
+  try{
+    const gltf=await new Promise((res,rej)=>loader.load(CONFIG.ENV_URL,res,
+      e=>{ if(e.total) UI.setLoading(`Loading… ${Math.round(e.loaded/e.total*100)}%`); }, rej));
+    buildWorld(gltf);
+  }catch{
+    // 2) fall back to a file picker / drag-and-drop (works even on file://)
+    UI.setLoading('Load your scan to begin.');
+    UI.showFilePicker(); wireFilePicker(loader);
+  }
+}
+
+function wireFilePicker(loader){
+  const input=document.getElementById('glb-input');
+  const handle=file=>{
+    UI.setLoading(`Reading ${file.name}…`);
+    file.arrayBuffer().then(buf=>loader.parse(buf,'',gltf=>buildWorld(gltf),
+      err=>{ console.error(err); UI.setLoading('That file failed to parse as glTF.'); }));
+  };
+  input.addEventListener('change',e=>{ if(e.target.files[0]) handle(e.target.files[0]); });
+  // drag-and-drop anywhere on the overlay
+  const ov=UI.overlay;
+  ['dragenter','dragover'].forEach(ev=>ov.addEventListener(ev,e=>{e.preventDefault();ov.classList.add('drag');}));
+  ['dragleave','drop'].forEach(ev=>ov.addEventListener(ev,e=>{e.preventDefault();ov.classList.remove('drag');}));
+  ov.addEventListener('drop',e=>{ const f=e.dataTransfer.files[0]; if(f) handle(f); });
+}
+
+function buildWorld(gltf){
+  const env=gltf.scene;
+  if(CONFIG.ROTATE_Z_UP_TO_Y_UP) env.rotateX(-Math.PI/2);   // MatterPak Z-up → Y-up
+  scene.add(env); env.updateMatrixWorld(true);
+
+  // ── MATERIAL FIX ─────────────────────────────────────────────────────
+  // The scan colours are already baked (camera / point cloud). Always use
+  // MeshBasicMaterial (UNLIT) so dynamic lights don't double-multiply them.
+  // Handles two GLB types automatically:
+  //   hasTexture     → UV-mapped atlas GLB (high quality bake)
+  //   hasVertexColor → vertex-colour GLB   (fallback)
+  let fixCount = 0;
+  env.traverse(obj => {
+    if (!obj.isMesh) return;
+    const oldMat         = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+    const hasVertexColor = !!obj.geometry.attributes.color;
+    const hasTexture     = !!(oldMat && oldMat.map);
+    console.log(`[env] "${obj.name||'mesh'}" hasTexture:${hasTexture} hasVertexColor:${hasVertexColor}`);
+    if (hasTexture) {
+      const map = oldMat.map;
+      map.colorSpace  = THREE.SRGBColorSpace;
+      map.flipY       = false;   // glTF images are already top-to-bottom
+      map.needsUpdate = true;
+      obj.material = new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide });
+      fixCount++;
+    } else if (hasVertexColor) {
+      obj.material = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+      fixCount++;
+    }
+  });
+  console.log(`[env] MeshBasicMaterial applied to ${fixCount} mesh(es).`);
+
+  bbox=new THREE.Box3().setFromObject(env);
+  const size=bbox.getSize(new THREE.Vector3());
+  console.log(`[env] bbox  X:${size.x.toFixed(1)}  Y:${size.y.toFixed(1)}  Z:${size.z.toFixed(1)} (m). `+
+              `If Y is NOT the smallest (~3-4 m), set CONFIG.ROTATE_Z_UP_TO_Y_UP = true.`);
+
+  meshes=physics.buildEnvironmentColliders(env);
+
+  const c=bbox.getCenter(new THREE.Vector3());
+  // Raycast from ~40% of room height (inside, not above) to find the floor
+  insideY = bbox.min.y + (bbox.max.y - bbox.min.y) * 0.4;
+  const floorY=findFloorY(c.x,c.z,meshes,insideY) ?? bbox.min.y;
+  console.log('[spawn] insideY='+insideY.toFixed(2)+' floorY='+floorY.toFixed(2));
+  const half=CONFIG.PLAYER.RADIUS+CONFIG.PLAYER.HALF_HEIGHT;
+  player=new Player(camera,renderer.domElement,physics,
+    {x:c.x,y:floorY+half+CONFIG.PLAYER.SPAWN_HEIGHT_MARGIN,z:c.z});
+
+  extinguisher=new Extinguisher(scene,camera,new THREE.Vector3(c.x+1.2,(floorY??0)+0.4,c.z),extModel);
+  pinFocus=new PinFocusCinematic(camera, extinguisher);
+  spray=new Spray(scene,camera); spawnFire();
+  wireInput(); UI.ready(startGame);
+  if(!running){ running=true; animate(); }
+}
+
+function spawnFire(){
+  for(let a=0;a<12;a++){
+    const sx=THREE.MathUtils.lerp(bbox.min.x,bbox.max.x,.2+Math.random()*.6);
+    const sz=THREE.MathUtils.lerp(bbox.min.z,bbox.max.z,.2+Math.random()*.6);
+    const fy=findFloorY(sx,sz,meshes,insideY);
+    if(fy!==null){ fire=new Fire(scene,new THREE.Vector3(sx,fy+.02,sz)); fire.start();
+      console.log(`[fire] at (${sx.toFixed(2)}, ${fy.toFixed(2)}, ${sz.toFixed(2)})`); return; }
+  }
+  const c=bbox.getCenter(new THREE.Vector3());
+  fire=new Fire(scene,new THREE.Vector3(c.x,bbox.min.y+.02,c.z)); fire.start();
+}
+
+function onPinPullSuccess(){
+  UI.setPinPrompt(false);
+  UI.setExtinguisherHeld(true, 'ready');
+}
+
+function beginPinPull(){
+  if(!extinguisher.pullSafetyPin()) return;
+  pinFocus.start(onPinPullSuccess);
+}
+
+function wireInput(){
+  addEventListener('keydown',e=>{
+    if(e.code==='KeyE' && extinguisher.isNear(player.position)){
+      extinguisher.pickUp();
+      UI.setPrompt(false);
+      if(extinguisher.awaitingPinPull){
+        UI.setExtinguisherHeld(true, 'pull_pin');
+        UI.setPinPrompt(true);
+      } else {
+        UI.setExtinguisherHeld(true, 'ready');
+        UI.setPinPrompt(false);
+      }
+    }
+    if(e.code==='KeyF' && extinguisher.awaitingPinPull && !pinFocus.active) beginPinPull();
+    if(e.code==='KeyR' && won) resetGame();
+  });
+  renderer.domElement.addEventListener('mousedown',(e)=>{
+    if(e.button!==0) return;
+    if(extinguisher.awaitingPinPull && !pinFocus.active){
+      beginPinPull();
+      return;
+    }
+    if(!player.isLocked) return;
+    if(extinguisher.canSpray()) spraying=true;
+  });
+  addEventListener('mouseup',()=>spraying=false);
+  player.controls.addEventListener('lock',()=>UI.enterGame());
+  player.controls.addEventListener('unlock',()=>{ if(!won) UI.showOverlay('PAUSED'); });
+}
+
+function startGame(){ UI.hideOverlay(); player.lock(); if(!started){ started=true; clock.start(); } }
+function resetGame(){
+  won=false; spraying=false;
+  UI.hideWin(); UI.setPinPrompt(false);
+  pinFocus?.reset();
+  UI.setPinFocusMode(false);
+  if(fire && !fire.extinguished) fire.dispose();
+  extinguisher.reset();
+  const c=bbox.getCenter(new THREE.Vector3());
+  const floorY=findFloorY(c.x,c.z,meshes,insideY) ?? bbox.min.y;
+  extinguisher.group.position.set(c.x+1.2, floorY+0.4, c.z);
+  scene.add(extinguisher.group);
+  UI.setExtinguisherHeld(false);
+  spawnFire(); UI.setFireHealth(100); player.lock();
+}
+function winGame(){ won=true; spraying=false; UI.showWin(); player.controls.unlock(); }
+
+let running=false; const _muzzle=new THREE.Vector3(), _dir=new THREE.Vector3();
+function animate(){
+  requestAnimationFrame(animate);
+  const dt=Math.min(clock.getDelta(),.05), t=clock.elapsedTime;
+
+  if(started && player.isLocked){
+    const pinCinematic=pinFocus?.active;
+    if(!pinCinematic){
+      accumulator+=dt;
+      while(accumulator>=CONFIG.TIMESTEP){
+        player.update(CONFIG.TIMESTEP); physics.step(); accumulator-=CONFIG.TIMESTEP;
+      }
+      player.syncCamera();
+    }
+
+    UI.setPrompt(!pinCinematic && extinguisher.isNear(player.position));
+
+    extinguisher.updatePin(dt, t);
+    pinFocus?.update(dt);
+    if(!pinCinematic) extinguisher.animateRecoil(spraying&&extinguisher.canSpray(),t);
+    if(spraying && extinguisher.canSpray() && !won && !pinCinematic){      // (3) spray + extinguish
+      if(!spray.active) spray.start();
+      camera.getWorldDirection(_dir);
+      extinguisher.getNozzleWorld(_muzzle);
+      spray.update(dt, _muzzle, _dir, camera.quaternion);
+      if(fire && sprayHitsFire(camera,fire)){
+        const died=fire.drain(CONFIG.FIRE.DRAIN_PER_SECOND*dt);
+        UI.setFireHealth(fire.health/CONFIG.FIRE.HEALTH*100);
+        if(died){ spray.stop(); winGame(); }
+      }
+    } else if(spray.active){ spray.stop(); }
+  }
+  if(fire) fire.update(dt,t);
+  renderer.render(scene,camera);                    // (4) render
+}
+
+boot().catch(err=>{ console.error(err); UI.setLoading('Failed to start: '+err.message); });
+</script>
+</body>
+</html>
